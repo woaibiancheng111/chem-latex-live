@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import math
+import os
 import shutil
 import socket
 import subprocess
@@ -36,14 +37,18 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PACKAGE_DIR / "static"
 PREVIEWS_JSON = STATIC_DIR / "template_previews.json"
 WORKSPACE_ROOT = PACKAGE_DIR.parent
-MOLVEC_JAR = WORKSPACE_ROOT / "tools" / "molvec-0.9.8-jar-with-dependencies.jar"
+MOLVEC_JAR = Path(
+    os.environ.get("CHEMLATEX_MOLVEC_JAR")
+    or WORKSPACE_ROOT / "tools" / "molvec-0.9.8-jar-with-dependencies.jar"
+).expanduser()
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=2)
 _OCR_CACHE_LOCK = threading.Lock()
 _OCR_CACHE: OrderedDict[str, str] = OrderedDict()
 _OCR_CACHE_MAX = 32
 
-app = FastAPI(title="ChemLaTeX Live", version="1.1.0")
+app = FastAPI(title="ChemLaTeX Live", version="1.1.1")
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
@@ -667,10 +672,10 @@ async def image_to_latex(
     snap_angles: bool = Form(True),
     circle_aromatic: bool = Form(False),
 ) -> JSONResponse:
-    raw_bytes = await file.read()
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
     if not raw_bytes:
         return JSONResponse(status_code=400, content={"ok": False, "error": "上传的文件为空。"})
-    if len(raw_bytes) > 20 * 1024 * 1024:
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
         return JSONResponse(status_code=400, content={"ok": False, "error": "文件不能超过 20 MB。"})
 
     fmt = "tikz" if target == "tikz" else "chemfig"

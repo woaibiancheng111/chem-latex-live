@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chem-latex-live"
+version = "1.1.1"
+description = "A local chemistry LaTeX editor with SVG, PNG, PDF and sketch conversion"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30,<1",
+    "numpy>=1.26,<3",
+    "PyMuPDF>=1.24,<3",
+    "Pillow>=10.4,<13",
+    "rdkit>=2024.3",
+    "mol2chemfigPy3>=1.5,<2",
+    "python-multipart>=0.0.20,<1",
+]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.27,<1", "pytest>=8,<10", "build>=1.2,<2"]
+
+[project.scripts]
+chem-latex-live = "chem_latex_live.server:main"
+chem-latex-warmup = "chem_latex_live.warmup_previews:main"
+
+[tool.setuptools]
+packages = ["chem_latex_live"]
+package-dir = { chem_latex_live = "." }
+include-package-data = false
+
+[tool.setuptools.package-data]
+chem_latex_live = ["static/*.html", "static/*.css", "static/*.js", "static/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

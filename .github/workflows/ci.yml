@@ -1,0 +1,25 @@
+name: Python package and API
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  wheel-api:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install build
+      - run: python -m build
+      - run: python -m pip install "$(find dist -name '*.whl')[dev]"
+      - name: Test installed wheel outside the source directory
+        run: |
+          cd "$RUNNER_TEMP"
+          python -m pytest "$GITHUB_WORKSPACE/tests" -q
+          chem-latex-live --help
