@@ -557,6 +557,8 @@ async def render_formula(req: RenderRequest) -> JSONResponse:
             ),
         )
         return JSONResponse(result.to_dict())
+    except compiler.CompilerUnavailableError as exc:
+        return _compiler_unavailable_response(exc)
     except compiler.CompileError as exc:
         return JSONResponse(
             status_code=400,
@@ -581,6 +583,20 @@ async def render_formula(req: RenderRequest) -> JSONResponse:
         )
 
 
+def _compiler_unavailable_response(exc: compiler.CompilerUnavailableError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={
+            "ok": False,
+            "code": "compiler_unavailable",
+            "error": str(exc),
+            "hint": "安装 Tectonic 并设置 TECTONIC_PATH 后重启服务；也可以先导出 TeX 源码。",
+            "raw_log": "",
+            "error_line": None,
+        },
+    )
+
+
 @app.post("/api/export/png")
 async def export_png_endpoint(req: PngExportRequest) -> Response:
     loop = asyncio.get_running_loop()
@@ -603,6 +619,8 @@ async def export_png_endpoint(req: PngExportRequest) -> Response:
             media_type="image/png",
             headers={"Content-Disposition": 'attachment; filename="chem-formula.png"'},
         )
+    except compiler.CompilerUnavailableError as exc:
+        return _compiler_unavailable_response(exc)
     except compiler.CompileError as exc:
         return JSONResponse(
             status_code=400,
@@ -630,6 +648,8 @@ async def export_pdf_endpoint(req: RenderRequest) -> Response:
             media_type="application/pdf",
             headers={"Content-Disposition": 'attachment; filename="chem-formula.pdf"'},
         )
+    except compiler.CompilerUnavailableError as exc:
+        return _compiler_unavailable_response(exc)
     except compiler.CompileError as exc:
         return JSONResponse(
             status_code=400,

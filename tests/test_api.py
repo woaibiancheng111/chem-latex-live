@@ -48,6 +48,21 @@ def test_tex_export_works_without_external_compiler(client):
     assert "attachment" in response.headers["content-disposition"]
 
 
+@pytest.mark.parametrize("endpoint", ["/api/render", "/api/export/pdf", "/api/export/png"])
+def test_missing_compiler_returns_actionable_503(client, monkeypatch, endpoint):
+    def missing(*args, **kwargs):
+        raise compiler.CompilerUnavailableError("Tectonic is not installed")
+
+    monkeypatch.setattr(compiler, "compile_to_pdf_bytes", missing)
+    response = client.post(endpoint, json={"code": endpoint + " missing compiler"})
+    assert response.status_code == 503
+    payload = response.json()
+    assert payload["code"] == "compiler_unavailable"
+    assert payload["ok"] is False
+    assert "TECTONIC_PATH" in payload["hint"]
+    assert client.post("/api/export/tex", json={"code": r"\ce{H2O}"}).status_code == 200
+
+
 @pytest.mark.parametrize("payload", [{"code": ""}, {"code": r"\ce{H2O}", "atom_sep": "bad"}])
 def test_tex_export_rejects_invalid_input(client, payload):
     response = client.post("/api/export/tex", json=payload)

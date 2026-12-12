@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import Future
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -69,6 +70,10 @@ class CompileError(ValueError):
         self.error_line = error_line
 
 
+class CompilerUnavailableError(RuntimeError):
+    """The configured compiler is missing or cannot be started."""
+
+
 def find_tectonic() -> str:
     """Locate the local Tectonic executable reliably on Windows."""
     for env_key in ("CODEX_TECTONIC_PATH", "TECTONIC_PATH"):
@@ -98,8 +103,8 @@ def find_tectonic() -> str:
     except OSError:
         pass
 
-    raise RuntimeError(
-        "找不到 Tectonic 编译器。请确认已安装 tectonic 或设置环境变量 CODEX_TECTONIC_PATH。"
+    raise CompilerUnavailableError(
+        "找不到 Tectonic 编译器。请安装 Tectonic，或设置 TECTONIC_PATH 为可执行文件的完整路径。"
     )
 
 
@@ -430,6 +435,10 @@ def compile_to_pdf_bytes(
                 hint="如包含 \\chemmove 或复杂 TikZ 循环，请简化后重试。",
                 raw_log=str(exc),
             ) from exc
+        except OSError as exc:
+            raise CompilerUnavailableError(
+                "无法启动 Tectonic 编译器，请检查可执行文件路径和运行权限。"
+            ) from exc
 
         if proc.returncode != 0:
             raise _parse_latex_error(
@@ -554,6 +563,7 @@ class _RenderCache:
 _SVG_CACHE = _RenderCache(maxsize=256)
 _PDF_CACHE_LOCK = threading.Lock()
 _PDF_CACHE: OrderedDict[str, tuple[bytes, dict[str, Any], str]] = OrderedDict()
+_PDF_INFLIGHT: dict[str, Future[tuple[bytes, dict[str, Any], str, float]]] = {}
 
 
 def _make_cache_key(
@@ -595,31 +605,46 @@ def _compile_cached_pdf(
             _PDF_CACHE.move_to_end(key)
             pdf_bytes, features, tex_source = cached
             return key, pdf_bytes, features, tex_source, 0.0, True
+        pending = _PDF_INFLIGHT.get(key)
+        owner = pending is None
+        if pending is None:
+            pending = Future()
+            _PDF_INFLIGHT[key] = pending
 
-    tex_source, features = build_tex_document(
-        code,
-        atom_sep=atom_sep,
-        bond_offset=bond_offset,
-        double_bond_sep=double_bond_sep,
-        font_size=font_size,
-        custom_preamble=custom_preamble,
-    )
-    reruns = 1 if features["uses_chemmove"] else 0
-    pdf_bytes, elapsed_ms = compile_to_pdf_bytes(
-        tex_source,
-        reruns=reruns,
-        source_code=code,
-        body_start_line=features.get("body_start_line", 1),
-        is_full_doc=features.get("is_full_doc", False),
-    )
+    if not owner:
+        pdf_bytes, features, tex_source, _ = pending.result()
+        return key, pdf_bytes, features, tex_source, 0.0, True
 
-    with _PDF_CACHE_LOCK:
-        _PDF_CACHE[key] = (pdf_bytes, features, tex_source)
-        _PDF_CACHE.move_to_end(key)
-        while len(_PDF_CACHE) > 128:
-            _PDF_CACHE.popitem(last=False)
-
-    return key, pdf_bytes, features, tex_source, elapsed_ms, False
+    try:
+        tex_source, features = build_tex_document(
+            code,
+            atom_sep=atom_sep,
+            bond_offset=bond_offset,
+            double_bond_sep=double_bond_sep,
+            font_size=font_size,
+            custom_preamble=custom_preamble,
+        )
+        pdf_bytes, elapsed_ms = compile_to_pdf_bytes(
+            tex_source,
+            reruns=1 if features["uses_chemmove"] else 0,
+            source_code=code,
+            body_start_line=features.get("body_start_line", 1),
+            is_full_doc=features.get("is_full_doc", False),
+        )
+        with _PDF_CACHE_LOCK:
+            _PDF_CACHE[key] = (pdf_bytes, features, tex_source)
+            _PDF_CACHE.move_to_end(key)
+            while len(_PDF_CACHE) > 128:
+                _PDF_CACHE.popitem(last=False)
+        pending.set_result((pdf_bytes, features, tex_source, elapsed_ms))
+        return key, pdf_bytes, features, tex_source, elapsed_ms, False
+    except BaseException as exc:
+        # Release every waiter even when a worker is interrupted; failures remain retryable.
+        pending.set_exception(exc)
+        raise
+    finally:
+        with _PDF_CACHE_LOCK:
+            _PDF_INFLIGHT.pop(key, None)
 
 
 def render_svg(
