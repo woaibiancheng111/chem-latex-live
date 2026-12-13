@@ -30,7 +30,12 @@ from PIL import Image, ImageDraw, ImageFilter
 from pydantic import BaseModel, Field
 from rdkit import Chem
 
-from chem_latex_live import catalog, chemfig_gen, compiler
+if __package__:
+    from . import catalog, chemfig_gen, compiler
+else:
+    import catalog
+    import chemfig_gen
+    import compiler
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = PACKAGE_DIR / "static"

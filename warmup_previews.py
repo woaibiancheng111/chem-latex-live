@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-from chem_latex_live import catalog, compiler
+if __package__:
+    from . import catalog, compiler
+else:
+    import catalog
+    import compiler
 
 OUTPUT_PATH = Path(__file__).resolve().parent / "static" / "template_previews.json"
 
